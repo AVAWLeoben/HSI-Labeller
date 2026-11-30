@@ -65,13 +65,18 @@ label.check{font-size:12px;color:#c3cede;display:flex;align-items:center;gap:7px
   .app{height:auto;grid-template-columns:1fr}
   .main{height:1100px}
 }
+
+#roiDialog{position:fixed;inset:0;z-index:60;background:#070a0fee;display:none;align-items:center;justify-content:center}
+#roiDialog.show{display:flex} .roiCard{width:min(1000px,96vw);max-height:96vh;overflow:auto;background:#111721;border:1px solid #35445a;border-radius:12px;padding:14px;display:grid;gap:8px}
+#roiCanvas{height: min(60vh,650px);width:100%;touch-action:none;cursor:crosshair;background:#070a0f}
+.roiFields{display:flex;gap:8px;flex-wrap:wrap}.roiFields input{width:90px}
 </style>
 </head>
 <body>
 <div class="app">
   <aside class="sidebar">
     <h1>NIR HSI Pixel Class Labeler</h1>
-    <div class="build">Browser Build 2026-10-09b · local processing</div>
+    <div class="build">Browser Build 2026-11-30 ROI1 · local processing</div>
 
     <div class="stack">
       <button id="loadBtn" class="primary">Load HSI files</button>
@@ -177,9 +182,10 @@ label.check{font-size:12px;color:#c3cede;display:flex;align-items:center;gap:7px
   </div>
 </div>
 
+<div id="roiDialog"><div class="roiCard"><strong id="roiTitle">Select region before loading</strong><div id="roiInfo" class="small"></div><canvas id="roiCanvas"></canvas><div class="roiFields" id="roiFields"></div><div id="roiEstimate" class="small"></div><div class="row"><button id="roiRotate">Rotate preview 90°</button><button id="roiFull">Reset / full cube</button><button id="roiCancel">Cancel</button><button id="roiLoad" class="primary">Load selected region</button></div><label class="check"><input type="checkbox" id="roiLazy" checked> On-demand spectra with shared 128 MiB cache (small chunks only)</label></div></div>
 <script>
 "use strict";
-const BUILD="2026-10-09b";
+const BUILD="2026-11-30 ROI1";
 const MAX_DISPLAY_PIXELS=1500000;
 const COLORS=["#1f77b4","#ff7f0e","#2ca02c","#d62728","#9467bd","#8c564b","#e377c2","#7f7f7f","#bcbd22","#17becf"];
 const $=id=>document.getElementById(id);
@@ -494,47 +500,74 @@ async function mountHdf5BrowserFile(file,FS){
   FS.writeFile(path,bytes);
   return {path,cleanup:()=>{try{FS.unlink(path)}catch{}try{FS.rmdir(mountPoint)}catch{}}};
 }
-async function parseHDF5MATFile(file){
-  showLoading("Loading MATLAB v7.3 / HDF5…","Starting HDF5 WebAssembly runtime",4);
-  const {h5wasm,FS}=await getH5wasmRuntime();
-  updateLoading("Mounting local HDF5 file…",12);await nextFrame();
-  const mounted=await mountHdf5BrowserFile(file,FS);
-  let h5file=null;
-  try{
-    h5file=new h5wasm.File(mounted.path,"r");
-    updateLoading("Searching HDF5 datasets…",20);await nextFrame();
-    const candidates=h5DatasetCandidates(h5file);
-    if(!candidates.length)throw new Error("No 3D HDF5 dataset found in MATLAB v7.3 file.");
-    candidates.sort((a,b)=>b.count-a.count);
-    let chosen=null,data=null,lastError=null;
-    for(let i=0;i<candidates.length;i++){
-      const c=candidates[i];
-      updateLoading(`Reading HDF5 dataset ${c.path} (${c.shape.join(" × ")})`,24+60*(i/Math.max(1,candidates.length)));await nextFrame();
-      try{
-        const value=c.dataset.value;
-        if(!value||typeof value.length!=="number")throw new Error("dataset does not expose a numeric array");
-        if(value.length!==c.count)throw new Error(`numeric element count ${value.length} does not match shape element count ${c.count}`);
-        // Ensure values can be converted to ordinary JS numbers.  BigInt arrays
-        // are allowed; unsupported/raw byte datatypes are rejected by the length
-        // check above unless they are genuinely byte-valued datasets.
-        if(c.count&&typeof value[0]!=="number"&&typeof value[0]!=="bigint")throw new Error("dataset is not a numeric scalar array");
-        chosen=c;data=value;break;
-      }catch(err){lastError=err}
-    }
-    if(!chosen)throw new Error(`3D datasets were found, but none could be read as a numeric cube.${lastError?` Last error: ${lastError.message||lastError}`:""}`);
-    const accessor={count:chosen.count,typed:data,get:i=>typeof data[i]==="bigint"?Number(data[i]):Number(data[i])};
-    const matlabShape=chosen.shape.slice().reverse();
-    const cube=new Cube(`${file.name}:${chosen.path}`,matlabShape,accessor,true,"mat73");
-    cube.hdf5DatasetPath=chosen.path;
-    cube.hdf5StoredShape=chosen.shape.slice();
-    cube.matlabV73=true;
-    updateLoading(`Loaded ${chosen.path} · MATLAB shape ${matlabShape.join(" × ")}`,92);await nextFrame();
-    return cube;
-  }finally{
-    try{h5file?.close()}catch{}
-    mounted.cleanup();
-  }
+const MIB=1048576, CACHE_LIMIT=128*MIB, blockCache=new Map();let cacheBytes=0, cubeSerial=0;
+function cachePut(key,data){while(cacheBytes+data.byteLength>CACHE_LIMIT&&blockCache.size){const k=blockCache.keys().next().value;cacheBytes-=blockCache.get(k).byteLength;blockCache.delete(k)}if(data.byteLength<=CACHE_LIMIT){blockCache.set(key,data);cacheBytes+=data.byteLength}return data}
+function cacheGet(key){const v=blockCache.get(key);if(v){blockCache.delete(key);blockCache.set(key,v)}return v}
+function clearCubeCache(id){for(const [k,v] of blockCache)if(k.startsWith(id+":")){cacheBytes-=v.byteLength;blockCache.delete(k)}}
+function layoutFor(shape){const spec=shape.findIndex(v=>[212,220,288].includes(v));const b=spec<0?1:spec;const [y,x]=[0,1,2].filter(i=>i!==b);return {y,x,b,h:shape[y],w:shape[x],bands:shape[b]}}
+function readLogical(ds,L,y0,y1,x0,x1,b0,b1,step=1){
+  const r=[];r[L.y]=[y0,y1,step];r[L.x]=[x0,x1,step];r[L.b]=[b0,b1];
+  const shape=r.map(([a,b,c])=>Math.ceil((b-a)/(c||1))),data=ds.slice(r.slice().reverse());
+  const n=shape.reduce((a,b)=>a*b,1);if(!ArrayBuffer.isView(data)||data.length!==n||typeof data[0]!=="number")throw Error("HDF5 slice returned invalid numeric data (expected "+n+" values).");
+  return {data,shape,get(y,x,b){const c=[];c[L.y]=y;c[L.x]=x;c[L.b]=b;return data[c[0]+shape[0]*(c[1]+shape[1]*c[2])]}};
 }
+function makeColorPreview(read,L,step){
+  const h=Math.ceil(L.h/step),w=Math.ceil(L.w/step),canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
+  const ctx=canvas.getContext("2d"),im=ctx.createImageData(w,h),channels=read;
+  let valid=0,nonzero=0;
+  for(let c=0;c<3;c++){
+    const values=[];for(let y=0;y<h;y++)for(let x=0;x<w;x++){const v=channels[c].get(y,x,0);if(Number.isFinite(v)){values.push(v);valid++;if(v!==0)nonzero++}}
+    values.sort((a,b)=>a-b);let lo=values[Math.floor(values.length*.02)]||0,hi=values[Math.floor(values.length*.98)]||0;if(!(hi>lo)){lo=values[0]||0;hi=values[values.length-1]||0}const span=hi-lo;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){const v=channels[c].get(y,x,0),i=4*(y*w+x);im.data[i+c]=Number.isFinite(v)?(span>0?Math.round(255*clamp((v-lo)/span,0,1)):128):0;im.data[i+3]=255}
+  }
+  if(!valid||!nonzero)throw Error("Preview samples contain no finite nonzero data. HDF5 decompression may have failed; rechunk the source file and retry.");
+  ctx.putImageData(im,0,0);return canvas;
+}
+function chooseROI(base,L,step,info,giant,bytes){return new Promise(resolve=>{
+  const dialog=$("roiDialog"),canvas=$("roiCanvas"),ctx=canvas.getContext("2d");let rot=0,drag=null,box={y0:0,x0:0,y1:L.h,x1:L.w},view;
+  $("roiTitle").textContent="Select region before loading";$("roiInfo").textContent=info;$("roiLazy").checked=!giant;$("roiLazy").disabled=giant;
+  const fields=$("roiFields");fields.replaceChildren();const inputs={};for(const k of ["y0","y1","x0","x1"]){const lab=document.createElement("label"),inp=document.createElement("input");inp.type="number";inp.min=0;inp.max=k[0]==="y"?L.h:L.w;lab.textContent=k+" ";lab.append(inp);fields.append(lab);inputs[k]=inp;inp.onchange=()=>{const v=Number(inp.value);box[k]=clamp(Math.round(v),0,Number(inp.max));normalize();draw()}}
+  function normalize(){box.y0=clamp(box.y0,0,L.h-1);box.x0=clamp(box.x0,0,L.w-1);box.y1=clamp(box.y1,box.y0+1,L.h);box.x1=clamp(box.x1,box.x0+1,L.w)}
+  function transform(y,x){return rot%180===0?(rot===0?[y,x]:[L.h-y,L.w-x]):rot===90?[L.w-x,y]:[x,L.h-y]}
+  function inverse(y,x){return rot===0?[y,x]:rot===90?[x,L.w-y]:rot===180?[L.h-y,L.w-x]:[L.h-x,y]}
+  function draw(){resizeCanvas(canvas);const w=canvas.width,h=canvas.height,sw=rot%180?L.h:L.w,sh=rot%180?L.w:L.h,k=Math.min(w/sw,h/sh)*.96,ox=(w-sw*k)/2,oy=(h-sh*k)/2;view={k,ox,oy};ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,w,h);ctx.save();ctx.translate(ox,oy);ctx.scale(k,k);if(rot===90){ctx.translate(0,L.w);ctx.rotate(-Math.PI/2)}else if(rot===180){ctx.translate(L.w,L.h);ctx.rotate(Math.PI)}else if(rot===270){ctx.translate(L.h,0);ctx.rotate(Math.PI/2)}ctx.imageSmoothingEnabled=false;ctx.drawImage(base,0,0,L.w,L.h);ctx.fillStyle="#0006";ctx.fillRect(0,0,L.w,box.y0);ctx.fillRect(0,box.y1,L.w,L.h-box.y1);ctx.fillRect(0,box.y0,box.x0,box.y1-box.y0);ctx.fillRect(box.x1,box.y0,L.w-box.x1,box.y1-box.y0);ctx.strokeStyle="#ffe066";ctx.lineWidth=2/k;ctx.strokeRect(box.x0,box.y0,box.x1-box.x0,box.y1-box.y0);ctx.restore();for(const k in inputs)inputs[k].value=box[k];$("roiEstimate").textContent=`ROI: ${box.y1-box.y0} × ${box.x1-box.x0} × ${L.bands} · ${((box.y1-box.y0)*(box.x1-box.x0)*L.bands*bytes/MIB).toFixed(1)} MiB if fully loaded. End coordinates excluded.`}
+  function point(e){const r=canvas.getBoundingClientRect();return inverse(((e.clientY-r.top)*canvas.height/r.height-view.oy)/view.k,((e.clientX-r.left)*canvas.width/r.width-view.ox)/view.k)}
+  canvas.onpointerdown=e=>{drag=point(e);canvas.setPointerCapture(e.pointerId)};canvas.onpointermove=e=>{if(!drag)return;const p=point(e);box={y0:Math.floor(Math.min(drag[0],p[0])),y1:Math.ceil(Math.max(drag[0],p[0])),x0:Math.floor(Math.min(drag[1],p[1])),x1:Math.ceil(Math.max(drag[1],p[1]))};normalize();draw()};canvas.onpointerup=canvas.onpointercancel=()=>{drag=null};
+  function done(v){dialog.classList.remove("show");window.removeEventListener("resize",draw);resolve(v)}
+  $("roiRotate").onclick=()=>{rot=(rot+90)%360;draw()};$("roiFull").onclick=()=>{box={y0:0,x0:0,y1:L.h,x1:L.w};draw()};$("roiCancel").onclick=()=>done(null);$("roiLoad").onclick=()=>done({...box,lazy:$("roiLazy").checked,rotation:rot});dialog.classList.add("show");window.addEventListener("resize",draw);draw();
+})}
+async function parseHDF5MATFile(file){
+  showLoading("Loading MATLAB v7.3 / HDF5…","Starting HDF5 runtime",4);
+  const {h5wasm,FS}=await getH5wasmRuntime(),mounted=await mountHdf5BrowserFile(file,FS);let h5file,keep=false;
+  const close=()=>{try{h5file?.close()}finally{mounted.cleanup()}};
+  let detail="";
+  try{
+    h5file=new h5wasm.File(mounted.path,"r");const candidates=h5DatasetCandidates(h5file).sort((a,b)=>b.count-a.count);if(!candidates.length)throw Error("No 3D HDF5 dataset found.");
+    const c=candidates[0],ds=c.dataset,shape=c.shape.slice().reverse(),L=layoutFor(shape),meta=ds.metadata||{},bytes=Number(meta.size)||(/d$/.test(String(ds.dtype))?8:4),chunks=meta.chunks||ds.chunks,chunkMiB=Array.isArray(chunks)?chunks.reduce((a,b)=>a*b,1)*bytes/MIB:null;
+    const giant=chunkMiB===null||chunkMiB>64;detail=`Dataset ${c.path}; shape ${c.shape.join(" × ")}; chunk ${chunkMiB===null?"unknown":chunkMiB.toFixed(1)+" MiB"}.`;
+    if(giant&&!confirm(detail+"\nLarge or unknown chunks may require full decompression even for a small preview. On-demand mode will be disabled. Continue?"))return null;
+    const step=Math.max(4,Math.ceil(Math.max(L.h,L.w)/1000)),bands=[49,129,219].map(b=>Math.min(L.bands-1,Math.round(b*L.bands/288)));
+    updateLoading("Reading three preview bands…",20);await nextFrame();
+    const reads=[];for(const b of bands){reads.push(readLogical(ds,L,0,L.h,0,L.w,b,b+1,step));await nextFrame()}
+    const base=makeColorPreview(reads,L,step);hideLoading();const roi=await chooseROI(base,L,step,detail+(giant?" Large-chunk warning: rechunk if reading fails.":""),giant,bytes);if(!roi)return null;
+    showLoading("Preparing selected region…","Reading full-resolution spectra",55);await nextFrame();
+    const h=roi.y1-roi.y0,w=roi.x1-roi.x0,localShape=shape.slice();localShape[L.y]=h;localShape[L.x]=w;
+    let cube;const id=++cubeSerial;
+    if(roi.lazy){
+      const bh=Math.max(1,Math.min(h,Array.isArray(chunks)?chunks[2-L.y]:32,Math.floor(8*MIB/(w*L.bands*bytes))||1));
+      function block(y){const start=Math.floor(y/bh)*bh,key=id+":"+start;let data=cacheGet(key);if(!data){data=readLogical(ds,L,roi.y0+start,roi.y0+Math.min(h,start+bh),roi.x0,roi.x1,0,L.bands);cachePut(key,data.data);return {start,data}}return {start,data:wrap(data,Math.min(bh,h-start))}}
+      function wrap(data,rows){const sh=localShape.slice();sh[L.y]=rows;return {data,get(y,x,b){const co=[];co[L.y]=y;co[L.x]=x;co[L.b]=b;return data[co[0]+sh[0]*(co[1]+sh[1]*co[2])]}}}
+      cube=new Cube(file.name+":"+c.path,localShape,{get:()=>NaN},true,"mat73");cube.value=(y,x,b)=>{const t=block(y);return t.data.get(y-t.start,x,b)};cube.spectrum=(y,x)=>{const t=block(y),out=new Float32Array(L.bands);for(let b=0;b<L.bands;b++)out[b]=t.data.get(y-t.start,x,b);return out};cube.dispose=()=>{clearCubeCache(id);close()};
+    }else{const r=readLogical(ds,L,roi.y0,roi.y1,roi.x0,roi.x1,0,L.bands);cube=new Cube(file.name+":"+c.path,localShape,{get:i=>Number(r.data[i])},true,"mat73")}
+    let finite=0,nonzero=0,total=0;for(const y of [0,Math.floor(h/2),h-1])for(const x of [0,Math.floor(w/2),w-1])for(const v of cube.spectrum(y,x)){total++;if(Number.isFinite(v)){finite++;if(v!==0)nonzero++}}
+    if(!finite||!nonzero){clearCubeCache(id);throw Error("Selected region has no finite nonzero values in validation samples.")}
+    cube.roi=roi;cube.fullShape=shape;cube.matlabV73=true;cube.hdf5DatasetPath=c.path;cube.hdf5StoredShape=c.shape;cube.diagnostic=`${finite}/${total} finite sampled values · ${roi.lazy?"on-demand cache":"ROI in RAM"} · ${detail}`;
+    // Reuse the initial image, expanded to pixel coordinates for precise labeling.
+    const preview=document.createElement("canvas");preview.width=w;preview.height=h;const pc=preview.getContext("2d");pc.imageSmoothingEnabled=false;pc.drawImage(base,-roi.x0,-roi.y0,base.width*step,base.height*step);cube.initialPreview={base:preview,pw:w,ph:h,sy:1,sx:1,rotated:new Map()};
+    keep=roi.lazy;return cube;
+  }catch(e){throw Error(`${e.message||e} ${detail} If this is a large compressed chunk, use the rechunked MAT file.`)}finally{if(!keep)close()}
+}
+
 async function loadCubeFromFile(file){
   const ext=(file.name.split(".").pop()||"").toLowerCase();
   if(ext==="mat"){
@@ -560,7 +593,7 @@ async function makePreview(record){
     const y=Math.min(h-1,py*scale);
     for(let px=0;px<pw;px++){
       const x=Math.min(w-1,px*scale);let sum=0,n=0;
-      for(let b=0;b<bands;b++){const v=cube.value(y,x,b);if(Number.isFinite(v)){sum+=v;n++}}
+      for(let b of [Math.floor(bands*.17),Math.floor(bands*.45),Math.floor(bands*.76)]){const v=cube.value(y,x,b);if(Number.isFinite(v)){sum+=v;n++}}
       means[k++]=n?sum/n:NaN;
     }
     if(py%12===0){updateLoading(`Building preview row ${py+1} / ${ph}`,15+70*py/ph);await nextFrame()}
@@ -670,6 +703,7 @@ function updateMeta(){
     `Shape: (${c.shape.join(", ")})<br>Logical Y×X×bands: ${c.height}×${c.width}×${c.bands}<br>`+
     `Spectral axis: ${c.specAxis} · Rotation: ${rec.rotation}°`+
     `${c.matlabV73?`<br>MATLAB v7.3/HDF5 dataset: ${escapeHtml(c.hdf5DatasetPath||"")}<br>Stored HDF5 shape: (${(c.hdf5StoredShape||[]).join(", ")})`:""}`+
+    `${c.roi?`<br>ROI origin Y=${c.roi.y0}, X=${c.roi.x0}<br>${escapeHtml(c.diagnostic||"")}`:""}`+
     `${p?`<br>Preview scale: y=${p.sy}, x=${p.sx}`:""}`;
   els.imageTitle.textContent=`${rec.file.name} · rotation ${rec.rotation}°`;
   updateCount();
@@ -712,7 +746,8 @@ async function loadFiles(files){
     const f=files[i];updateLoading(`${i+1}/${files.length}: ${f.name}`,100*i/files.length);await nextFrame();
     try{
       const cube=await loadCubeFromFile(f);
-      const rec={file:f,cube,rotation:0,selections:new Map(),preview:null};
+      if(!cube)continue;
+      const rec={file:f,cube,rotation:cube.roi?.rotation||0,selections:new Map(),preview:cube.initialPreview||null};
       for(const cls of state.classes)rec.selections.set(cls.name,new Set());
       state.files.push(rec);
     }catch(err){errors.push(`${f.name}: ${err.message||err}`)}
@@ -734,7 +769,7 @@ async function navigate(delta){if(!state.files.length)return;state.index=(state.
 function removeCurrent(){
   if(!state.files.length)return;const rec=currentFile();let count=0;for(const s of rec.selections.values())count+=s.size;
   const msg=count?`Remove ${rec.file.name} from the loaded list? This also removes ${count.toLocaleString()} selected spectra/pixels from this image. The disk file is not deleted.`:`Remove ${rec.file.name} from the loaded list? The disk file is not deleted.`;
-  if(!confirm(msg))return;state.files.splice(state.index,1);state.index=Math.min(state.index,state.files.length-1);if(state.index<0)state.index=0;showCurrent();state.projectSeries=[];drawProjectPlot();
+  if(!confirm(msg))return;rec.cube.dispose?.();state.files.splice(state.index,1);state.index=Math.min(state.index,state.files.length-1);if(state.index<0)state.index=0;showCurrent();state.projectSeries=[];drawProjectPlot();
 }
 async function rotate(delta){const rec=currentFile();if(!rec)return;rec.rotation=(rec.rotation+delta+360)%360;await showCurrent()}
 async function resetRotation(){const rec=currentFile();if(!rec)return;rec.rotation=0;await showCurrent()}
@@ -861,8 +896,7 @@ async function updateHover(e){
   const rec=currentFile(),p=eventToImage(e);if(!rec||!p)return;
   const [yo,xo]=displayToOriginal(rec,Math.floor(p.y),Math.floor(p.x));
   if(yo<0||xo<0||yo>=rec.cube.height||xo>=rec.cube.width)return;
-  state.hoverSpectrum=preprocessSpectrum(rec.cube.spectrum(yo,xo));state.hoverLabelText=`hover original y=${yo}, x=${xo}`;
-  els.hoverLabel.textContent=`Hover original: y=${yo}, x=${xo}`;drawSpectrumPlot();
+  try{const raw=rec.cube.spectrum(yo,xo);if(!raw.some(Number.isFinite))throw Error("No finite spectral values at this pixel.");state.hoverSpectrum=preprocessSpectrum(raw);const y=yo+(rec.cube.roi?.y0||0),x=xo+(rec.cube.roi?.x0||0);state.hoverLabelText=`hover original y=${y}, x=${x}`;els.hoverLabel.textContent=`Hover original: y=${y}, x=${x}`;drawSpectrumPlot()}catch(e){state.hoverSpectrum=null;setStatus(`Spectrum read failed: ${e.message||e}`);drawSpectrumPlot()}
 }
 
 async function applyPixelAt(p){
@@ -973,7 +1007,7 @@ async function exportData(){
     for(let fi=0;fi<state.files.length;fi++){
       const rec=state.files[fi],set=rec.selections.get(cls.name)||new Set(),sorted=[...set].sort((a,b)=>a-b),coords=[];
       for(let j=0;j<sorted.length;j++){
-        const idx=sorted[j],y=Math.floor(idx/rec.cube.width),x=idx%rec.cube.width;coords.push([y,x]);let s=rec.cube.spectrum(y,x);if(processed)s=preprocessSpectrum(s);rows.push(Array.from(s));
+        const idx=sorted[j],y=Math.floor(idx/rec.cube.width),x=idx%rec.cube.width;coords.push([y+(rec.cube.roi?.y0||0),x+(rec.cube.roi?.x0||0)]);let s=rec.cube.spectrum(y,x);if(processed)s=preprocessSpectrum(s);rows.push(Array.from(s));
         if(j%300===0){updateLoading(`${cls.name}: ${j+1}/${sorted.length} from ${rec.file.name}`,5+85*(ci/state.classes.length));await nextFrame()}
       }
       yaml.files.push({source_file:rec.file.name,class:cls.name,n_selected_pixels:coords.length,remembered_display_rotation_deg:rec.rotation,selected_original_coordinates_yx:coords});
@@ -999,13 +1033,14 @@ els.loadBtn.onclick=async()=>{
     try{const hs=await window.showOpenFilePicker({multiple:true,types:[{description:"HSI cubes",accept:{"application/octet-stream":[".npy",".npz",".mat"]}}]});const fs=[];for(const h of hs)fs.push(await h.getFile());await loadFiles(fs)}catch(e){if(e.name!=="AbortError")setStatus(e.message||String(e))}
   }else els.fileInput.click();
 };
-els.fileInput.onchange=()=>loadFiles([...els.fileInput.files]);
+els.fileInput.onchange=()=>{const files=[...els.fileInput.files];els.fileInput.value="";loadFiles(files)};
 els.prevBtn.onclick=()=>navigate(-1);els.nextBtn.onclick=()=>navigate(1);els.removeBtn.onclick=removeCurrent;
 els.rotLeftBtn.onclick=()=>rotate(90);els.rotRightBtn.onclick=()=>rotate(-90);els.resetRotBtn.onclick=resetRotation;els.fitBtn.onclick=fitImage;
 els.addClassBtn.onclick=addClass;els.classInput.onkeydown=e=>{if(e.key==="Enter")addClass()};els.deleteClassBtn.onclick=deleteClass;els.classColor.oninput=changeClassColor;
 els.modeSelect.onchange=()=>state.mode=els.modeSelect.value;els.actionSelect.onchange=()=>state.action=els.actionSelect.value;
 for(const el of [els.smoothCheck,els.derivCheck,els.zscoreCheck,els.windowInput,els.polyInput])el.addEventListener("change",()=>{refreshSpectrumPlot();if(state.hoverSpectrum)drawSpectrumPlot()});
-els.projectViewBtn.onclick=updateProjectPlot;els.exportBtn.onclick=exportData;
+els.projectViewBtn.onclick=()=>updateProjectPlot().catch(e=>{hideLoading();setStatus(`Project read failed: ${e.message||e}`)});els.exportBtn.onclick=()=>exportData().catch(e=>{hideLoading();setStatus(`Export failed: ${e.message||e}`)});
+window.addEventListener("unhandledrejection",e=>{hideLoading();setStatus(`Operation failed: ${e.reason?.message||e.reason}`)});
 window.addEventListener("resize",()=>{if(currentFile()?.preview)fitImage();drawSpectrumPlot();drawProjectPlot()});
 drawImageCanvas();drawSpectrumPlot();drawProjectPlot();
 </script>
