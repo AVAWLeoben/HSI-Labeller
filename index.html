@@ -70,16 +70,27 @@ label.check{font-size:12px;color:#c3cede;display:flex;align-items:center;gap:7px
 #roiDialog.show{display:flex} .roiCard{width:min(1000px,96vw);max-height:96vh;overflow:auto;background:#111721;border:1px solid #35445a;border-radius:12px;padding:14px;display:grid;gap:8px}
 #roiCanvas{height: min(60vh,650px);width:100%;touch-action:none;cursor:crosshair;background:#070a0f}
 .roiFields{display:flex;gap:8px;flex-wrap:wrap}.roiFields input{width:90px}
+
+#loadSummary{padding:9px;border:1px solid var(--border);border-radius:8px;font-size:12px;background:var(--panel2);overflow-wrap:anywhere}
+#loadSummary[data-state="ok"]{border-color:var(--ok);color:var(--ok)}
+#loadSummary[data-state="warn"]{border-color:var(--warn);color:var(--warn)}
+#loadSummary[data-state="error"]{border-color:var(--danger);color:var(--danger)}
+#loadDetails{min-width:0} #loadDetails:not([open]) #loadResults{display:none} #loadDetails summary{cursor:pointer;list-style:none} #loadDetails summary::-webkit-details-marker{display:none} #loadDetails summary::after{content:"▾";float:right;margin-left:6px;color:var(--muted)} #loadDetails[open] summary::after{content:"▴"} #loadSummary{display:block} #loadResults{max-height:110px;overflow:auto;display:grid;gap:4px;font-size:11px}
+#loadResults:empty{display:none}.load-result{padding:5px;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+#cubePicker{width:100%;min-width:0} #loadBatch{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 </style>
 </head>
 <body>
 <div class="app">
   <aside class="sidebar">
     <h1>NIR HSI Pixel Class Labeler</h1>
-    <div class="build">Browser Build 2026-11-30 StreamROI · local processing</div>
+    <div class="build">Browser Build 2026-11-30 StreamROI · Compact Feedback · local processing</div>
 
     <div class="stack">
       <button id="loadBtn" class="primary">Load HSI files</button>
+      <details id="loadDetails"><summary id="loadSummary"><span id="loadMessage" role="status" aria-live="polite">No cubes loaded</span></summary>
+      <div id="loadResults" aria-label="Last loading batch"></div></details>
+      <select id="cubePicker" aria-label="Select loaded cube" disabled><option>No cubes loaded</option></select>
       <div class="row">
         <button id="prevBtn">← Previous cube</button>
         <button id="nextBtn">Next cube →</button>
@@ -177,7 +188,7 @@ label.check{font-size:12px;color:#c3cede;display:flex;align-items:center;gap:7px
 <div id="loading" class="overlay">
   <div class="loading-card">
     <strong id="loadingTitle">Loading…</strong>
-    <p id="loadingText"></p>
+    <p id="loadBatch" hidden></p><p id="loadingText"></p>
     <div class="progressbar show"><div id="loadingFill"></div></div>
   </div>
 </div>
@@ -185,7 +196,7 @@ label.check{font-size:12px;color:#c3cede;display:flex;align-items:center;gap:7px
 <div id="roiDialog"><div class="roiCard"><strong id="roiTitle">Select region before loading</strong><div id="roiInfo" class="small"></div><canvas id="roiCanvas"></canvas><div class="roiFields" id="roiFields"></div><div id="roiEstimate" class="small"></div><div class="row"><button id="roiRotate">Rotate preview 90°</button><button id="roiFull">Reset / full cube</button><button id="roiCancel">Cancel</button><button id="roiLoad" class="primary">Load selected region</button></div><label class="check"><input type="checkbox" id="roiLazy" checked> On-demand spectra with shared 128 MiB cache (small chunks only)</label></div></div>
 <script>
 "use strict";
-const BUILD="2026-11-30 StreamROI";
+const BUILD="2026-11-30 StreamROI · Compact Feedback";
 const MAX_DISPLAY_PIXELS=1500000;
 const COLORS=["#1f77b4","#ff7f0e","#2ca02c","#d62728","#9467bd","#8c564b","#e377c2","#7f7f7f","#bcbd22","#17becf"];
 const $=id=>document.getElementById(id);
@@ -764,7 +775,14 @@ function drawImageCanvas(){
   }
   ctx.restore();
 }
+function updateCubePicker(){
+  const picker=$("cubePicker");picker.replaceChildren();
+  if(!state.files.length){picker.add(new Option("No cubes loaded",""));picker.disabled=true;return}
+  state.files.forEach((r,i)=>picker.add(new Option(`${i+1}. ${r.file.name}`,String(i))));
+  picker.value=String(state.index);picker.disabled=!!state.loadingBatch;
+}
 function updateMeta(){
+  updateCubePicker();
   const rec=currentFile();
   if(!rec){els.fileMeta.textContent="No file loaded";els.imageTitle.textContent="No cube loaded";els.countLabel.textContent=state.currentClass?`${state.currentClass}: 0 pixels`:"No class selected";return}
   const c=rec.cube,p=rec.preview;
@@ -810,24 +828,39 @@ function changeClassColor(){
 }
 
 async function loadFiles(files){
-  if(!files.length)return;showLoading("Loading HSI files…","Preparing files",0);const errors=[];
-  for(let i=0;i<files.length;i++){
-    const f=files[i];updateLoading(`${i+1}/${files.length}: ${f.name}`,100*i/files.length);await nextFrame();
-    try{
-      const cube=await loadCubeFromFile(f);
-      if(!cube)continue;
-      const rec={file:f,cube,rotation:cube.roi?.rotation||0,selections:new Map(),preview:cube.initialPreview||null};
-      for(const cls of state.classes)rec.selections.set(cls.name,new Set());
-      state.files.push(rec);
-    }catch(err){errors.push(`${f.name}: ${err.message||err}`)}
+  if(!files.length||state.loadingBatch)return;
+  state.loadingBatch=true;els.loadBtn.disabled=true;els.prevBtn.disabled=true;els.nextBtn.disabled=true;els.removeBtn.disabled=true;$("cubePicker").disabled=true;
+  const summary=$("loadSummary"),messageEl=$("loadMessage"),results=$("loadResults"),batch=$("loadBatch");
+  $("loadDetails").open=false;results.replaceChildren();summary.dataset.state="";messageEl.textContent=`Loading ${files.length} file(s)…`;
+  let loaded=0,failed=0,skipped=0,firstNew=-1;const errors=[];
+  const rows=files.map(f=>{const row=document.createElement("div");row.className="load-result";row.textContent=`Queued · ${f.name}`;results.append(row);return row});
+  try{
+    for(let i=0;i<files.length;i++){
+      const f=files[i],row=rows[i];let cube=null;
+      batch.hidden=false;batch.textContent=`File ${i+1} of ${files.length} · ${f.name}`;
+      messageEl.textContent=`Loading file ${i+1}/${files.length} · ${loaded} loaded · ${failed} failed`;
+      row.textContent=`Loading · ${f.name}`;row.style.color="var(--warn)";
+      showLoading("Loading HSI files…",f.name,0);await nextFrame();
+      try{
+        cube=await loadCubeFromFile(f);
+        if(!cube){skipped++;row.textContent=`Skipped · ${f.name}`;row.style.color="var(--muted)";continue}
+        const rec={file:f,cube,rotation:cube.roi?.rotation||0,selections:new Map(),preview:cube.initialPreview||null};
+        for(const cls of state.classes)rec.selections.set(cls.name,new Set());
+        if(!rec.preview){showLoading("Preparing preview…",f.name,10);await makePreview(rec)}
+        if(!rec.preview)throw Error("No preview generated.");
+        if(firstNew<0)firstNew=state.files.length;
+        state.files.push(rec);loaded++;
+        row.textContent=`✓ Loaded · ${f.name} (${cube.height} × ${cube.width} × ${cube.bands})`;row.style.color="var(--ok)";
+      }catch(err){try{cube?.dispose?.()}catch{} failed++;errors.push(`${f.name}: ${err.message||err}`);row.textContent=`Failed · ${f.name}: ${err.message||err}`;row.style.color="var(--danger)"}
+    }
+    if(firstNew>=0){state.index=firstNew;await showCurrent()}
+  }finally{
+    hideLoading();batch.hidden=true;state.loadingBatch=false;els.loadBtn.disabled=false;els.prevBtn.disabled=false;els.nextBtn.disabled=false;els.removeBtn.disabled=false;updateCubePicker();
+    const message=`${loaded}/${files.length} loaded${failed?` · ${failed} failed`:""}${skipped?` · ${skipped} skipped`:""}`;
+    summary.dataset.state=failed?(loaded?"warn":"error"):(skipped?"warn":"ok");
+    messageEl.textContent=`${loaded&&!failed&&!skipped?"✓ ":""}${message} · ${state.files.length} total`;
+    setStatus(message+(errors.length?" · Expand load summary for details.":""));
   }
-  if(state.files.length){
-    state.index=0;const rec=currentFile();showLoading("Preparing preview…",rec.file.name,10);
-    try{await makePreview(rec)}catch(e){errors.push(`${rec.file.name} preview: ${e.message||e}`)}
-    fitImage();updateMeta();renderClasses();await refreshSpectrumPlot();
-  }
-  hideLoading();
-  setStatus(errors.length?`${state.files.length} cube(s) loaded. ${errors.length} error(s): ${errors.join(" | ")}`:`${state.files.length} cube(s) loaded.`);
 }
 async function showCurrent(){
   const rec=currentFile();if(!rec){updateMeta();drawImageCanvas();drawSpectrumPlot();return}
@@ -838,7 +871,7 @@ async function navigate(delta){if(!state.files.length)return;state.index=(state.
 function removeCurrent(){
   if(!state.files.length)return;const rec=currentFile();let count=0;for(const s of rec.selections.values())count+=s.size;
   const msg=count?`Remove ${rec.file.name} from the loaded list? This also removes ${count.toLocaleString()} selected spectra/pixels from this image. The disk file is not deleted.`:`Remove ${rec.file.name} from the loaded list? The disk file is not deleted.`;
-  if(!confirm(msg))return;rec.cube.dispose?.();state.files.splice(state.index,1);state.index=Math.min(state.index,state.files.length-1);if(state.index<0)state.index=0;showCurrent();state.projectSeries=[];drawProjectPlot();
+  if(!confirm(msg))return;rec.cube.dispose?.();state.files.splice(state.index,1);$("loadSummary").dataset.state="";$("loadMessage").textContent=`${state.files.length} cube(s) available`;state.index=Math.min(state.index,state.files.length-1);if(state.index<0)state.index=0;showCurrent();state.projectSeries=[];drawProjectPlot();
 }
 async function rotate(delta){const rec=currentFile();if(!rec)return;rec.rotation=(rec.rotation+delta+360)%360;await showCurrent()}
 async function resetRotation(){const rec=currentFile();if(!rec)return;rec.rotation=0;await showCurrent()}
@@ -1103,6 +1136,7 @@ els.loadBtn.onclick=async()=>{
   }else els.fileInput.click();
 };
 els.fileInput.onchange=()=>{const files=[...els.fileInput.files];els.fileInput.value="";loadFiles(files)};
+$("cubePicker").onchange=()=>{if(!state.loadingBatch){state.index=Number($("cubePicker").value);showCurrent().catch(e=>{hideLoading();setStatus(e.message||String(e))})}};
 els.prevBtn.onclick=()=>navigate(-1);els.nextBtn.onclick=()=>navigate(1);els.removeBtn.onclick=removeCurrent;
 els.rotLeftBtn.onclick=()=>rotate(90);els.rotRightBtn.onclick=()=>rotate(-90);els.resetRotBtn.onclick=resetRotation;els.fitBtn.onclick=fitImage;
 els.addClassBtn.onclick=addClass;els.classInput.onkeydown=e=>{if(e.key==="Enter")addClass()};els.deleteClassBtn.onclick=deleteClass;els.classColor.oninput=changeClassColor;
