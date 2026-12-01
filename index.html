@@ -81,15 +81,35 @@ label.check{font-size:12px;color:#c3cede;display:flex;align-items:center;gap:7px
 #tutorialStart{background:#214b3b;border-color:#42765b;color:#d9f4e3;font-weight:650;padding:8px 14px}#tutorialStart:hover{background:#2b6048;border-color:#81c7a2}#tutorialStart span{margin-left:4px;color:#a6d9bb}
 #tourShade{position:fixed;inset:0;z-index:11000;pointer-events:none;overflow:hidden}#tourRing{position:fixed;border:2px solid #8ce2b0;border-radius:9px;box-shadow:0 0 0 200vmax #03080dc2,0 0 18px #76dba766;pointer-events:none}#tourShield{position:fixed;inset:0;pointer-events:auto}#tourCard{position:fixed;z-index:11001;width:min(350px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:#182a25;color:#e8f4ec;border:1px solid #4d8065;border-radius:12px;padding:16px;box-shadow:0 12px 40px #0008;pointer-events:auto}#tourCard h2{margin:10px 0 7px;font-size:17px}#tourCard p{line-height:1.55;margin:0 0 14px;color:#c3d6c9}#tourCard .tourTrack{height:3px;background:#34483d;border-radius:4px;margin:12px 0}#tourFill{height:100%;background:#79dba0;border-radius:4px}#tourNext{background:#285b42;border-color:#548b6b}#tourClose{padding:3px 8px}#tourCard button:focus-visible{outline:2px solid #b5efca}body.tour-active #blockHoverTip,body.tour-active #cursorHud{visibility:hidden}
 #tourShade[hidden]{display:none!important}.labeler-heading{display:flex;align-items:center;gap:8px}.labeler-heading h1{flex:1;min-width:0}.labeler-heading #tutorialStart{flex:none;font-size:12px;padding:7px 10px}#tourCard .row>*{flex:none}#tourCard .row .grow{flex:1}#tourCard button{font-size:13px;color:#e8f4ec}#tourCount{color:#a6c8b3}
+
+/* Trainer-aligned workspace: presentation only. */
+:root{--bg:#0b1018;--panel:#141d2a;--panel2:#101722;--border:#2c394b;--text:#eaf0fa;--muted:#a0aec0;--accent:#6385ee;--ok:#76e3ad}
+body{font:13px system-ui,sans-serif;display:flex;flex-direction:column}
+.workspace-header{flex:none;display:flex;align-items:center;gap:14px;padding:12px 20px;border-bottom:1px solid var(--border);background:#101722;min-height:62px}
+.brand-mark{width:36px;height:36px;display:grid;place-items:center;border:1px solid #405675;border-radius:8px;background:#1a293e;color:#a6bcff;flex:none}
+.brand-copy{min-width:0}.brand-copy h1{font-size:20px;letter-spacing:-.3px;margin:0;font-weight:650}.brand-copy .build{margin:2px 0 0;font-size:11px}
+.header-spacer{flex:1}.local-status{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;white-space:nowrap}.local-status::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.app{flex:1;height:auto;min-height:0;grid-template-columns: minmax(290px,330px) minmax(0,1fr);gap:12px;padding:12px;max-width:1920px;width:100%;margin:0 auto}
+.sidebar{background:transparent;border:0;border-radius:0;padding:0 3px 0 0;display:flex;flex-direction:column;gap:10px;min-height:0;scrollbar-width:thin;scrollbar-color:#40516a transparent}
+.sidebar .section,.sidebar>.stack{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:12px;margin:0;flex:none;gap:7px}
+.section-title{font-size:13px;letter-spacing:0;text-transform:none;color:var(--text);font-weight:650;margin:0 0 3px;display:flex;align-items:center;gap:8px}.section-title .step{font-size:10px;font-weight:650;color:#9eb3ec;background:#202e45;border:1px solid #344763;border-radius:5px;padding:2px 5px}
+button,select,input[type=text],input[type=number]{background:#1a2636;border:1px solid #3a4a60;border-radius:6px;padding:7px 9px;min-width:0;font-weight:500;min-height:32px}button:hover:not(:disabled){background:#233248;border-color:#90a9e9}button.primary{background:#365bc5;border-color:#587ae1;font-weight:600}button.primary:hover:not(:disabled){background:#4269d4}button.danger{color:#f4a1ad}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #90a9e9;outline-offset:2px}
+.row{gap:7px;align-items:center}.class-entry #addClassBtn{flex:0 0 54px}.color-row #classColor{flex:0 0 42px;height:32px}.class-list{max-height:140px;min-height:34px;scrollbar-width:thin}.class-list:empty::before{content:'No material classes yet';display:block;padding:8px;color:var(--muted);font-size:12px}.class-item{background:#101722;border-radius:6px;grid-template-columns:15px minmax(0,1fr) auto}.class-item span:nth-child(2){overflow-wrap:anywhere}.class-item.active{background:#202f49;border-color:#6385ee}.swatch{border-radius:4px}
+.meta{border-radius:6px;max-height:150px;overflow:auto;scrollbar-width:thin}.hint{color:var(--muted)}.small{line-height:1.45}label.check{min-height:23px}.selection-details{background:#101722;border:1px solid var(--border);border-radius:6px;padding:7px;display:grid;gap:3px}.field-label{font-size:11px;color:var(--muted);display:grid;gap:4px}.field-label select{width:100%}.status:empty{display:none}
+.main{grid-template-rows:minmax(260px,1.55fr) minmax(170px,.85fr) minmax(170px,.85fr);gap:12px;overflow:auto;scrollbar-width:thin}.panel{border-radius:10px;padding:10px;gap:8px;min-width:0}.panel-head{height:auto;min-height:29px;flex:0 0 auto;padding:0 2px 6px;border-bottom:1px solid var(--border);gap:9px;flex-wrap:wrap}.panel-head strong{font-size:13px;font-weight:650;letter-spacing:0}.panel-head .panel-number{color:#a7b9ef;font-size:11px;font-weight:600}.panel-head #imageTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}.panel-head .legend-note{flex:none;font-size:10px}.canvas-wrap{border:1px solid #263244;border-radius:6px;background:#0c131d}.canvas-wrap canvas{border-radius:5px}.plot-subtitle{font-size:11px;color:var(--muted)}
+.loading-card,.roiCard{background:var(--panel);border-color:var(--border);border-radius:10px}.roiCard{padding:16px;gap:10px}#roiCanvas{border:1px solid var(--border);border-radius:6px}.progressbar>div{background:var(--accent)}
+@media(max-width:950px){html,body{height:auto;overflow:auto}.workspace-header{flex-wrap:wrap;padding:10px 12px}.brand-copy h1{font-size:17px}.local-status{display:none}.app{display:grid;grid-template-columns:1fr;min-height:0;flex:none}.sidebar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;overflow:visible}.main{height:1050px;overflow:visible}.panel-head .legend-note{display:none}}
+@media(max-width:570px){.sidebar{grid-template-columns:1fr}.brand-mark{display:none}.brand-copy{flex:1}.header-spacer{display:none}.workspace-header{gap:8px}.brand-copy .build{font-size:10px}.app{padding:8px;gap:8px}.main{height:950px;gap:8px}.panel-head{gap:5px}.plot-subtitle{font-size:10px}}
+
 </style>
 </head>
 <body>
+<header class="workspace-header"><div class="brand-mark" aria-hidden="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/><rect x="9" y="9" width="6" height="6" fill="#6385ee" stroke="none"/></svg></div><div class="brand-copy"><h1>NIR HSI Pixel Class Labeler</h1><div class="build">Spectral annotation workspace · StreamROI</div></div><div class="header-spacer"></div><span class="local-status">Local processing</span><button id="tutorialStart" type="button">Tutorial <span aria-hidden="true">↗</span></button></header>
 <div class="app">
-  <aside class="sidebar">
-    <div class="labeler-heading"><h1>NIR HSI Pixel Class Labeler</h1><button id="tutorialStart" type="button">Tutorial <span aria-hidden="true">↗</span></button></div>
-    <div class="build">Browser Build 2026-11-30 StreamROI · Compact Feedback · local processing</div>
+  <aside class="sidebar" aria-label="Labelling controls">
 
     <div class="stack">
+      <div class="section-title"><span class="step">01</span> HSI recordings</div>
       <button id="loadBtn" class="primary">Load HSI files</button>
       <details id="loadDetails"><summary id="loadSummary"><span id="loadMessage" role="status" aria-live="polite">No cubes loaded</span></summary>
       <div id="loadResults" aria-label="Last loading batch"></div></details>
@@ -103,7 +123,7 @@ label.check{font-size:12px;color:#c3cede;display:flex;align-items:center;gap:7px
     <input id="fileInput" type="file" accept=".npy,.npz,.mat" multiple hidden>
 
     <div class="section stack">
-      <div class="section-title">Current cube</div>
+      <div class="section-title"><span class="step">02</span> Current cube</div>
       <div id="fileMeta" class="meta small">No file loaded</div>
       <div class="row">
         <button id="rotLeftBtn">↺ 90°</button>
@@ -117,35 +137,35 @@ label.check{font-size:12px;color:#c3cede;display:flex;align-items:center;gap:7px
     </div>
 
     <div class="section stack">
-      <div class="section-title">Classes</div>
-      <div class="row">
+      <div class="section-title"><span class="step">03</span> Classes</div>
+      <div class="row class-entry">
         <input id="classInput" type="text" placeholder="Class name, e.g. PE, PP, PET">
         <button id="addClassBtn">Add</button>
       </div>
       <div id="classList" class="class-list"></div>
-      <div class="row">
+      <div class="row color-row">
         <input id="classColor" type="color" value="#1f77b4" title="Selected class colour">
         <button id="deleteClassBtn" class="danger">Delete selected class</button>
       </div>
     </div>
 
     <div class="section stack">
-      <div class="section-title">Selection</div>
-      <select id="modeSelect">
+      <div class="section-title"><span class="step">04</span> Selection</div>
+      <label class="field-label">Selection shape<select id="modeSelect">
         <option value="pixel">pixel</option>
         <option value="rectangle">rectangle</option>
         <option value="ellipse">ellipse</option>
-      </select>
-      <select id="actionSelect">
+      </select></label>
+      <label class="field-label">Selection action<select id="actionSelect">
         <option value="add">add spectra</option>
         <option value="remove">remove spectra</option>
-      </select>
-      <div id="countLabel" class="small">No class selected</div>
-      <div id="hoverLabel" class="small">Hover: -</div>
+      </select></label>
+      <div class="selection-details"><div id="countLabel" class="small">No class selected</div>
+      <div id="hoverLabel" class="small">Hover: -</div></div>
     </div>
 
     <div class="section stack">
-      <div class="section-title">Spectrum preprocessing</div>
+      <div class="section-title"><span class="step">05</span> Spectrum preprocessing</div>
       <label class="check"><input id="smoothCheck" type="checkbox"> Savitzky-Golay smoothing</label>
       <label class="check"><input id="derivCheck" type="checkbox"> Savitzky-Golay 1st derivative</label>
       <label class="check"><input id="zscoreCheck" type="checkbox"> Z-score normalisation</label>
@@ -160,7 +180,7 @@ label.check{font-size:12px;color:#c3cede;display:flex;align-items:center;gap:7px
     </div>
 
     <div class="section stack">
-      <div class="section-title">Export</div>
+      <div class="section-title"><span class="step">06</span> Export</div>
       <select id="exportKind">
         <option value="raw">raw spectra</option>
         <option value="preprocessed">preprocessed spectra</option>
@@ -174,15 +194,15 @@ label.check{font-size:12px;color:#c3cede;display:flex;align-items:center;gap:7px
 
   <main class="main">
     <section class="panel">
-      <div class="panel-head"><strong>HSI IMAGE</strong><span id="imageTitle">No cube loaded</span><span class="legend-note pill">selections use original cube coordinates</span></div>
+      <div class="panel-head"><span class="panel-number">01</span><strong>HSI image</strong><span id="imageTitle">No cube loaded</span><span class="legend-note pill">selections use original cube coordinates</span></div>
       <div class="canvas-wrap"><canvas id="imageCanvas"></canvas></div>
     </section>
     <section class="panel">
-      <div class="panel-head"><strong>SELECTED CLASS SPECTRA</strong><span>mean ± std + current hover spectrum</span></div>
+      <div class="panel-head"><span class="panel-number">02</span><strong>Selected class spectra</strong><span class="plot-subtitle">mean ± std + current hover spectrum</span></div>
       <div class="canvas-wrap"><canvas id="spectrumCanvas"></canvas></div>
     </section>
     <section class="panel">
-      <div class="panel-head"><strong>PROJECT SPECTRAL VIEW</strong><span>all selected spectra across loaded cubes</span></div>
+      <div class="panel-head"><span class="panel-number">03</span><strong>Project spectral view</strong><span class="plot-subtitle">all selected spectra across loaded cubes</span></div>
       <div class="canvas-wrap"><canvas id="projectCanvas"></canvas></div>
     </section>
   </main>
@@ -757,8 +777,8 @@ function eventToImage(e){
 function drawImageCanvas(){
   resizeCanvas(els.imageCanvas);
   const ctx=els.imageCanvas.getContext("2d"),dpr=window.devicePixelRatio||1,r=els.imageCanvas.getBoundingClientRect();
-  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,r.width,r.height);ctx.fillStyle="#070a0f";ctx.fillRect(0,0,r.width,r.height);
-  const rec=currentFile();if(!rec||!rec.preview){ctx.fillStyle="#718096";ctx.font="16px sans-serif";ctx.textAlign="center";ctx.fillText("Load .npy, .npz or classic .mat HSI cubes",r.width/2,r.height/2);return}
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,r.width,r.height);ctx.fillStyle="#0c131d";ctx.fillRect(0,0,r.width,r.height);
+  const rec=currentFile();if(!rec||!rec.preview){ctx.fillStyle="#718096";ctx.font="16px sans-serif";ctx.textAlign="center";ctx.fillText("Load MAT, NPY or NPZ recordings to begin",r.width/2,r.height/2);return}
   const img=rotatedPreview(rec),s=state.view.scale,ox=state.view.offsetX,oy=state.view.offsetY;
   ctx.imageSmoothingEnabled=false;ctx.drawImage(img,ox,oy,img.width*s,img.height*s);
   ctx.save();ctx.beginPath();ctx.rect(ox,oy,img.width*s,img.height*s);ctx.clip();
@@ -942,7 +962,7 @@ async function refreshSpectrumPlot(){
 }
 function drawPlot(canvas,series,title,emptyText){
   resizeCanvas(canvas);const ctx=canvas.getContext("2d"),dpr=window.devicePixelRatio||1,r=canvas.getBoundingClientRect();
-  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,r.width,r.height);ctx.fillStyle="#0b1018";ctx.fillRect(0,0,r.width,r.height);
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,r.width,r.height);ctx.fillStyle="#0c131d";ctx.fillRect(0,0,r.width,r.height);
   const ml=52,mr=18,mt=20,mb=32,w=Math.max(20,r.width-ml-mr),h=Math.max(20,r.height-mt-mb);
   let ymin=Infinity,ymax=-Infinity,xmax=1;
   for(const s of series){
